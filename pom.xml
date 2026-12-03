@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>net.cardforge.bridge</groupId>
+  <artifactId>forge-bridge</artifactId>
+  <version>0.1.0</version>
+  <packaging>jar</packaging>
+
+  <name>forge-bridge</name>
+  <description>
+    Ponte headless para a engine de regras Card-Forge (Forge MTG). Carrega a engine
+    num JVM quente e expõe operações via JSON-RPC em localhost.
+
+    Este artefato é GPL-3.0: ele linka o Card-Forge/forge, que é GPL-3.0.
+    O wrapper MCP (card-forge-mcp) é MIT e apenas executa este processo.
+  </description>
+
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- Versão do artefato local net.cardforge:forge-all (o forge.jar do release). -->
+    <forge.version>2.0.16</forge.version>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>net.cardforge</groupId>
+      <artifactId>forge-all</artifactId>
+      <version>${forge.version}</version>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <finalName>forge-bridge</finalName>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.4.1</version>
+        <configuration>
+          <archive>
+            <manifest>
+              <mainClass>net.cardforge.bridge.Main</mainClass>
+            </manifest>
+          </archive>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
