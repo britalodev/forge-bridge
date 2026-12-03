@@ -1,0 +1,51 @@
+name: release
+
+# Publica o forge-bridge.jar como asset de uma release do GitHub.
+# O card-forge-mcp baixa esse jar no boot do container (que nao tem Maven).
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: instalar o jar da engine como artefato Maven local
+        run: |
+          set -eux
+          VERSION=2.0.16
+          curl -fsSL -o /tmp/forge.tar.bz2 \
+            "https://github.com/Card-Forge/forge/releases/download/forge-${VERSION}/forge-installer-${VERSION}.tar.bz2"
+          mkdir -p /tmp/forge
+          tar -xjf /tmp/forge.tar.bz2 -C /tmp/forge
+          JAR=$(find /tmp/forge -name "forge-gui-desktop-*-jar-with-dependencies.jar" | head -1)
+          test -n "$JAR"
+          mvn -B install:install-file \
+            -Dfile="$JAR" \
+            -DpomFile=forge-all.pom \
+            -DgroupId=net.cardforge \
+            -DartifactId=forge-all \
+            -Dversion="$VERSION" \
+            -Dpackaging=jar
+
+      - name: compilar
+        run: mvn -B package
+
+      - name: publicar a release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: target/forge-bridge.jar
+          generate_release_notes: true
