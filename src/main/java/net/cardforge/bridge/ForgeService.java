@@ -319,12 +319,26 @@ public final class ForgeService {
             return out;
         }
 
-        final int interactiveSeat = params.has("interactive_seat")
-                ? params.get("interactive_seat").getAsInt() : 0;
-        if (interactiveSeat < 0 || interactiveSeat >= built.size()) {
-            out.addProperty("ok", false);
-            out.addProperty("error", "interactive_seat fora de faixa");
-            return out;
+        final List<Integer> interactiveSeats = new ArrayList<>();
+        final JsonArray interactiveParam = params.getAsJsonArray("interactive_seats");
+        if (interactiveParam != null && interactiveParam.size() > 0) {
+            for (int i = 0; i < interactiveParam.size(); i++) {
+                if (!interactiveParam.get(i).isJsonNull()) {
+                    interactiveSeats.add(interactiveParam.get(i).getAsInt());
+                }
+            }
+        } else if (params.has("interactive_seat") && !params.get("interactive_seat").isJsonNull()) {
+            interactiveSeats.add(params.get("interactive_seat").getAsInt());
+        }
+        if (interactiveSeats.isEmpty()) {
+            interactiveSeats.add(0);
+        }
+        for (final Integer seat : interactiveSeats) {
+            if (seat < 0 || seat >= built.size()) {
+                out.addProperty("ok", false);
+                out.addProperty("error", "interactive_seat fora de faixa");
+                return out;
+            }
         }
 
         final List<String> profiles = new ArrayList<>();
@@ -338,14 +352,19 @@ public final class ForgeService {
         final int answerTimeout = params.has("answer_timeout_s")
                 ? params.get("answer_timeout_s").getAsInt() : 60;
 
-        final GameSession session = SessionManager.create(built, profiles, interactiveSeat,
+        final GameSession session = SessionManager.create(built, profiles, interactiveSeats,
                 resolveGameType(optStr(params, "format", "Commander")), clock, answerTimeout * 1000L);
 
         out.addProperty("ok", true);
         out.addProperty("session_id", session.id());
-        out.addProperty("interactive_seat", interactiveSeat);
+        final JsonArray seatsArr = new JsonArray();
+        for (final Integer s : interactiveSeats) {
+            seatsArr.add(s);
+        }
+        out.add("interactive_seats", seatsArr);
+        out.addProperty("interactive_seat", interactiveSeats.get(0));
         out.addProperty("interactive_name",
-                SessionManager.seatName(interactiveSeat, built.get(interactiveSeat).getName()));
+                SessionManager.seatName(interactiveSeats.get(0), built.get(interactiveSeats.get(0)).getName()));
         out.addProperty("answer_timeout_s", answerTimeout);
         out.add("state", session.state());
         return out;

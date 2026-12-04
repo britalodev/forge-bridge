@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
 import forge.LobbyPlayer;
+import forge.ai.ComputerUtil;
 import forge.ai.ComputerUtilAbility;
 import forge.ai.ComputerUtilCost;
 import forge.ai.PlayerControllerAi;
@@ -23,6 +24,7 @@ import forge.game.player.PlayerController.BinaryChoiceType;
 import forge.game.spellability.AbilitySub;
 import forge.game.spellability.SpellAbility;
 import forge.game.spellability.SpellAbilityStackInstance;
+import forge.game.spellability.TargetRestrictions;
 import forge.game.zone.ZoneType;
 import forge.util.collect.FCollectionView;
 
@@ -32,15 +34,17 @@ import org.apache.commons.lang3.tuple.Pair;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Controller da cadeira controlada pelo cliente.
  *
- * <p>Estende o {@code PlayerControllerAi} do Forge: toda a mecânica (pagar mana,
+ * <p>Estende o {@code PlayerControllerAi} do Forge: toda a mecÃ¢nica (pagar mana,
  * resolver a stack, combate, triggers) continua sendo a da engine. O que muda e
- * o ponto de decisao — em vez do a heuristica da IA escolher, a pergunta vai
+ * o ponto de decisao â€” em vez do a heuristica da IA escolher, a pergunta vai
  * para o cliente.
  *
  * <p>Se o cliente nao responder a tempo, a decisao volta para a IA (o jogo
@@ -50,6 +54,16 @@ public class RemoteController extends PlayerControllerAi {
 
     private final GameSession session;
     private final int seat;
+    /**
+     * Ids das cartas cujo cast foi rejeitado pela engine neste turno.
+     *
+     * <p>Usa o id da CARTA (estavel) e nao a identidade do {@code SpellAbility}:
+     * a engine recria as instancias a cada enumeracao, e {@code equals} compara
+     * o id de instancia, entao um {@code List<SpellAbility>} nunca casaria.
+     */
+    private final Set<Integer> falhas = new HashSet<>();
+    /** Turno em que {@link #falhas} foi populado (para limpar na virada). */
+    private int turnoDasFalhas = -1;
 
     public RemoteController(final Game game, final Player player, final LobbyPlayer lobby,
             final GameSession session, final int seat) {
@@ -83,8 +97,22 @@ public class RemoteController extends PlayerControllerAi {
      * <p>A engine pergunta tambem a cadeira que nao esta jogando (prioridade).
      * Oferecer uma criatura fora da fase principal faz o motor recusar a
      * conjuracao, dar rollback e perguntar de novo -- loop. Entao aqui valida o
-     * timing: feitiços so na fase principal, instantes a qualquer momento.
+     * timing: feitiÃ§os so na fase principal, instantes a qualquer momento.
      */
+    /** O turno principal pertence a esta cadeira? */
+    private boolean isMyMainPhase() {
+        try {
+            final PhaseType phase = getGame().getPhaseHandler().getPhase();
+            if (phase != PhaseType.MAIN1 && phase != PhaseType.MAIN2) {
+                return false;
+            }
+            final Player turn = getGame().getPhaseHandler().getPlayerTurn();
+            return turn == null || turn.equals(player);
+        } catch (final RuntimeException e) {
+            return false;
+        }
+    }
+
     private boolean canPlayNow(final SpellAbility sa) {
         try {
             if (!sa.canPlay()) {
@@ -95,7 +123,9 @@ public class RemoteController extends PlayerControllerAi {
                 return false;
             }
             if (sa.isLandAbility()) {
-                return true;
+                // terra so no turno principal do proprio jogador: oferecer fora
+                // disso faz a engine recusar a jogada e perguntar de novo.
+                return isMyMainPhase();
             }
             // so oferece o que o jogador consegue pagar: caso contrario o motor
             // recusa a conjuracao ("could not be put on the stack") e pergunta
@@ -103,14 +133,41 @@ public class RemoteController extends PlayerControllerAi {
             if (!ComputerUtilCost.canPayCost(sa, player, false)) {
                 return false;
             }
-            final PhaseType phase = getGame().getPhaseHandler().getPhase();
-            if (phase == PhaseType.MAIN1 || phase == PhaseType.MAIN2) {
+            if (isMyMainPhase()) {
                 return true;
             }
+            // fora do meu turno principal: so instantes (respostas).
             return host.isInstant();
         } catch (final RuntimeException e) {
             return false;
         }
+    }
+
+    /**
+     * Limpa o registro de falhas quando o turno vira.
+     *
+     * <p>Uma carta que falhou no turno passado pode ser tentada de novo: o
+     * motivo da falha (mana insuficiente, timing) ja mudou.
+     */
+    private void limparFalhasSeVirouTurno() {
+        try {
+            final int turno = getGame().getPhaseHandler().getTurn();
+            if (turno != turnoDasFalhas) {
+                turnoDasFalhas = turno;
+                falhas.clear();
+            }
+        } catch (final RuntimeException e) {
+            // jogo ainda nao comecou: sem turno, sem limpeza
+        }
+    }
+
+    /** A carta desta spell ja teve o cast rejeitado neste turno? */
+    private boolean cartaJaFalhou(final SpellAbility sa) {
+        if (sa == null) {
+            return false;
+        }
+        final Card host = sa.getHostCard();
+        return host != null && falhas.contains(host.getId());
     }
 
     /**
@@ -120,12 +177,19 @@ public class RemoteController extends PlayerControllerAi {
      * respeita fase, timing (instante x feitiço) e cartas disponiveis. Offers
      * only what the engine would actually accept: offering a creature during
      * the upkeep makes the engine roll the cast back and ask again.
+     *
+     * <p>Inclui spells COM alvo: o alvo e escolhido pelo cliente em
+     * {@link #escolherAlvos}, no mesmo ponto em que a IA escolheria.
      */
     private List<SpellAbility> playableSpells() {
         final List<SpellAbility> out = new ArrayList<>();
+        limparFalhasSeVirouTurno();
         try {
             final CardCollection cards = ComputerUtilAbility.getAvailableCards(getGame(), player);
             for (final SpellAbility sa : ComputerUtilAbility.getSpellAbilities(cards, player)) {
+                if (cartaJaFalhou(sa)) {
+                    continue; // ja falhou neste turno: nao oferecer de novo
+                }
                 if (canPlayNow(sa)) {
                     out.add(sa);
                 }
@@ -135,12 +199,116 @@ public class RemoteController extends PlayerControllerAi {
             // fallback: tudo que a mao pode oferecer
             for (final Card c : player.getCardsIn(ZoneType.Hand)) {
                 for (final SpellAbility sa : c.getAllPossibleAbilities(player, true)) {
+                    if (cartaJaFalhou(sa)) {
+                        continue;
+                    }
                     if (canPlayNow(sa)) {
                         out.add(sa);
                     }
                 }
             }
             return out;
+        }
+    }
+
+    /** Quantos alvos o spell exige, no minimo. */
+    private int minTargets(final SpellAbility sa) {
+        try {
+            final TargetRestrictions tr = sa.getTargetRestrictions();
+            final Card host = sa.getHostCard();
+            if (tr == null || host == null) {
+                return 1;
+            }
+            return Math.max(1, tr.getMinTargets(host, sa));
+        } catch (final RuntimeException e) {
+            return 1;
+        }
+    }
+
+    /** Quantos alvos o spell aceita, no maximo. */
+    private int maxTargets(final SpellAbility sa) {
+        try {
+            final TargetRestrictions tr = sa.getTargetRestrictions();
+            final Card host = sa.getHostCard();
+            if (tr == null || host == null) {
+                return 1;
+            }
+            return Math.max(1, tr.getMaxTargets(host, sa));
+        } catch (final RuntimeException e) {
+            return 1;
+        }
+    }
+
+    /**
+     * Pergunta ao cliente o alvo (ou os alvos) de um spell e registra na spell.
+     *
+     * <p>Espelha o que a IA faz em {@code SpellAbilityAi.doTriggerNoCost}:
+     * {@code resetTargets()} e depois {@code getTargets().add(...)}. A engine
+     * valida o alvo no {@code addToStack} ({@code hasLegalTargeting}), e um
+     * spell com alvo e rejeitado ("couldn't add to stack, failed to target")
+     * se os alvos nao estiverem registrados.
+     *
+     * @return true se o spell ficou com a quantidade de alvos exigida
+     */
+    private boolean escolherAlvos(final SpellAbility sa) {
+        try {
+            final List<GameObject> candidates = new ArrayList<>();
+            for (final Player p : getGame().getPlayers()) {
+                for (final Card c : p.getCardsIn(ZoneType.Battlefield)) {
+                    // canTarget(entity, false): sem o "fizzle check", que exige o
+                    // jogo resolvido e devolve false durante a declaracao.
+                    if (sa.canTarget(c, false)) {
+                        candidates.add(c);
+                    }
+                }
+                if (sa.canTarget(p, false)) {
+                    candidates.add(p);
+                }
+            }
+            if (candidates.isEmpty()) {
+                return false;
+            }
+            final int min = minTargets(sa);
+            final int max = maxTargets(sa);
+            final JsonArray options = new JsonArray();
+            for (final GameObject go : candidates) {
+                final JsonObject o = new JsonObject();
+                if (go instanceof Card) {
+                    final Card c = (Card) go;
+                    o.add("card", GameSession.cardJson(c));
+                    o.addProperty("label", c.getName() + " (" + c.getCurrentPower()
+                            + "/" + c.getCurrentToughness() + ")");
+                    o.addProperty("owner", c.getController() == null ? null : c.getController().getName());
+                } else {
+                    o.addProperty("label", go.toString());
+                    o.addProperty("owner", go.toString());
+                }
+                options.add(o);
+            }
+            final JsonObject extra = GameSession.spellJson(sa);
+            final JsonObject answer = ask("target", "Escolha o alvo",
+                    max > 1 ? ("Escolha " + min + " a " + max + " alvo(s).")
+                            : "Para qual alvo?",
+                    options, extra, min, max);
+            if (answer == null) {
+                return false;
+            }
+            final List<Integer> choice = GameSession.choice(answer);
+            if (choice.isEmpty()) {
+                return false;
+            }
+            // A IA comeca do zero tambem: resetTargets() troca o TargetChoices.
+            sa.resetTargets();
+            int escolhidos = 0;
+            for (final Integer i : choice) {
+                if (i >= 0 && i < candidates.size()) {
+                    sa.getTargets().add(candidates.get(i));
+                    escolhidos++;
+                }
+            }
+            return escolhidos >= min;
+        } catch (final RuntimeException e) {
+            return false;
         }
     }
 
@@ -177,7 +345,44 @@ public class RemoteController extends PlayerControllerAi {
         if (idx < 0 || idx >= candidates.size()) {
             return null;
         }
-        return Collections.singletonList(candidates.get(idx));
+        final SpellAbility chosen = candidates.get(idx);
+        // Spells COM alvo: a engine exige alvo legal no momento de addToStack
+        // (MagicStack.hasLegalTargeting -> isTargetNumberValid). A IA escolhe o
+        // alvo dentro de chooseSpellAbilityToPlay (SpellAbilityAi.doTriggerNoCost
+        // -> resetTargets() + getTargets().add(...)), mas a nossa cadeira remota
+        // sobrescreve esse metodo e nunca passa por ali -- entao o alvo precisa
+        // ser escolhido aqui, no mesmo ponto em que a IA escolheria.
+        if (chosen.usesTargeting() && !escolherAlvos(chosen)) {
+            // sem alvo valido: nao conjura. O spell volta a ser oferecido no
+            // proximo turno (o registro de falhas so marca casts RECUSADOS).
+            return null;
+        }
+        return Collections.singletonList(chosen);
+    }
+
+    /**
+     * Cast rejeitado pela engine (custo insuficiente, alvo ilegal, timing).
+     *
+     * <p>A engine da rollback e volta a perguntar. Se o agente oferecer de novo
+     * o mesmo spell, o jogo fica preso em loop: por isso os casts que falharam
+     * saem da lista de candidatos ate o proximo turno.
+     *
+     * <p>Nota: {@code playChosenSpellAbility} da IA sempre devolve {@code true}
+     * (o retorno de {@code playWithRollback} e descartado dentro dela), entao
+     * {@code playWithRollback} -- que devolve o resultado real do rollback -- e
+     * o unico ponto onde a falha pode ser observada.
+     */
+    @Override
+    public boolean playWithRollback(final SpellAbility sa,
+            final java.util.function.Consumer<SpellAbility> deferredAction) {
+        final boolean ok = super.playWithRollback(sa, deferredAction);
+        if (!ok && sa != null && sa.getHostCard() != null) {
+            // cast recusado: a carta sai da lista de candidatos (a engine
+            // rollback e volta a perguntar; sem isso o agente fica em loop e
+            // cada rollback tira um snapshot do estado -- memoria explode).
+            falhas.add(sa.getHostCard().getId());
+        }
+        return ok;
     }
 
     @Override
@@ -624,9 +829,18 @@ public class RemoteController extends PlayerControllerAi {
             super.declareAttackers(attacker, combat);
             return;
         }
+        final List<Card> declarados = new ArrayList<>();
         for (final Integer i : GameSession.choice(answer)) {
             if (i >= 0 && i < candidates.size()) {
                 combat.addAttacker(candidates.get(i), defender);
+                declarados.add(candidates.get(i));
+            }
+        }
+        // Declaracao illegal (ex.: "can't attack or block alone") faz a engine
+        // recusar e perguntar de novo -- em loop. Valida e desfaz, como a IA faz.
+        if (!CombatUtil.validateAttackers(combat)) {
+            for (final Card c : declarados) {
+                combat.removeFromCombat(c);
             }
         }
     }
@@ -719,3 +933,4 @@ public class RemoteController extends PlayerControllerAi {
         return map;
     }
 }
+

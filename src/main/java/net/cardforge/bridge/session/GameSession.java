@@ -82,7 +82,7 @@ public final class GameSession {
 
     private final String id;
     private Game game;
-    private final int interactiveSeat;
+    private final List<Integer> interactiveSeats;
     private final String interactiveName;
     private final long answerTimeoutMs;
     /** Nomes das cadeiras, na ordem em que foram criadas (índice = assento). */
@@ -97,11 +97,11 @@ public final class GameSession {
     private volatile JsonObject outcome = new JsonObject();
     private volatile Thread thread;
 
-    public GameSession(final String id, final Game game, final int interactiveSeat,
+    public GameSession(final String id, final Game game, final List<Integer> interactiveSeats,
             final String interactiveName, final long answerTimeoutMs) {
         this.id = id;
         this.game = game;
-        this.interactiveSeat = interactiveSeat;
+        this.interactiveSeats = new ArrayList<>(interactiveSeats);
         this.interactiveName = interactiveName;
         this.answerTimeoutMs = answerTimeoutMs;
     }
@@ -218,7 +218,12 @@ public final class GameSession {
         final JsonObject out = new JsonObject();
         out.addProperty("session_id", id);
         out.addProperty("status", status);
-        out.addProperty("interactive_seat", interactiveSeat);
+        out.addProperty("interactive_seat", interactiveSeats.isEmpty() ? -1 : interactiveSeats.get(0));
+        final JsonArray seatsInteractive = new JsonArray();
+        for (final Integer s : interactiveSeats) {
+            seatsInteractive.add(s);
+        }
+        out.add("interactive_seats", seatsInteractive);
         out.addProperty("interactive_name", interactiveName);
 
         try {
@@ -236,7 +241,7 @@ public final class GameSession {
             final int idx = seatNames.indexOf(p.getName());
             s.addProperty("seat", idx);
             s.addProperty("name", p.getName());
-            s.addProperty("interactive", p.getName().equals(interactiveName));
+            s.addProperty("interactive", interactiveSeats.contains(idx));
             s.addProperty("life", p.getLife());
             s.addProperty("hand_size", p.getZone(ZoneType.Hand).size());
             s.addProperty("library_count", p.getZone(ZoneType.Library).size());

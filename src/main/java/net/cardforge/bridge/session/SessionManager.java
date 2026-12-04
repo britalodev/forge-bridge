@@ -31,11 +31,12 @@ public final class SessionManager {
 
     /** Cria a partida e comeca a rodar. */
     public static GameSession create(final List<Deck> decks, final List<String> aiProfiles,
-            final int interactiveSeat, final GameType gameType, final int clockS,
+            final List<Integer> interactiveSeats, final GameType gameType, final int clockS,
             final long answerTimeoutMs) {
         final String id = "sess-" + SEQ.incrementAndGet();
-        final String interactiveName = seatName(interactiveSeat, decks.get(interactiveSeat).getName());
-        final GameSession session = new GameSession(id, null, interactiveSeat, interactiveName, answerTimeoutMs);
+        final int firstInteractive = interactiveSeats.isEmpty() ? 0 : interactiveSeats.get(0);
+        final String interactiveName = seatName(firstInteractive, decks.get(firstInteractive).getName());
+        final GameSession session = new GameSession(id, null, interactiveSeats, interactiveName, answerTimeoutMs);
 
         final GameRules rules = new GameRules(gameType);
         rules.setAppliedVariants(EnumSet.of(gameType));
@@ -46,7 +47,8 @@ public final class SessionManager {
             final RegisteredPlayer rp = RegisteredPlayer.forCommander(decks.get(i));
             final String name = seatName(i, decks.get(i).getName());
             session.addSeatName(name);
-            if (i == interactiveSeat) {
+            if (interactiveSeats.contains(i)) {
+                // cadeira remota: as decisoes vao para o cliente
                 rp.setPlayer(new LobbyPlayerRemote(name, session, i));
             } else {
                 String profile = "Default";
