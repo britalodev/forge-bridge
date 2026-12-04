@@ -24,6 +24,9 @@ import forge.item.PaperCard;
 import forge.player.GamePlayerUtil;
 import forge.view.TimeLimitedCodeBlock;
 
+import net.cardforge.bridge.session.GameSession;
+import net.cardforge.bridge.session.SessionManager;
+
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -55,6 +58,16 @@ public final class ForgeService {
                 return deckConformance(params);
             case "match.simulate":
                 return matchSimulate(params);
+            case "session.create":
+                return sessionCreate(params);
+            case "session.state":
+                return sessionState(params);
+            case "session.answer":
+                return sessionAnswer(params);
+            case "session.advance":
+                return sessionAdvance(params);
+            case "session.close":
+                return sessionClose(params);
             default:
                 throw new IllegalArgumentException("método desconhecido: " + method);
         }
@@ -269,6 +282,138 @@ public final class ForgeService {
         if (missing.size() > 0) {
             out.add("missing_decks", missing);
         }
+        return out;
+    }
+
+    // ------------------------------------------------------------------- sessao
+    /**
+     * Cria uma partida interativa: uma cadeira e controlada pelo cliente
+     * (o resto e IA do Forge). O jogo roda em thread propria no bridge.
+     */
+    private static JsonObject sessionCreate(final JsonObject params) {
+        final JsonArray decksParam = params.getAsJsonArray("decks");
+        final JsonObject out = new JsonObject();
+
+        if (decksParam == null || decksParam.size() < 2) {
+            out.addProperty("ok", false);
+            out.addProperty("error", "sessão precisa de pelo menos 2 decks");
+            return out;
+        }
+
+        final List<Deck> built = new ArrayList<>();
+        final JsonArray missing = new JsonArray();
+        for (int i = 0; i < decksParam.size(); i++) {
+            final JsonObject d = decksParam.get(i).getAsJsonObject();
+            final String deckName = optStr(d, "name", "Deck" + (i + 1));
+            final Deck deck = buildDeck(deckName, optStr(d, "commander", ""), d.getAsJsonObject("cards"));
+            if (deck == null) {
+                missing.add(deckName);
+                continue;
+            }
+            built.add(deck);
+        }
+        if (built.size() < 2) {
+            out.addProperty("ok", false);
+            out.addProperty("error", "menos de 2 decks válidos");
+            out.add("missing_decks", missing);
+            return out;
+        }
+
+        final int interactiveSeat = params.has("interactive_seat")
+                ? params.get("interactive_seat").getAsInt() : 0;
+        if (interactiveSeat < 0 || interactiveSeat >= built.size()) {
+            out.addProperty("ok", false);
+            out.addProperty("error", "interactive_seat fora de faixa");
+            return out;
+        }
+
+        final List<String> profiles = new ArrayList<>();
+        final JsonArray aiParam = params.getAsJsonArray("ai_profiles");
+        for (int i = 0; i < built.size(); i++) {
+            profiles.add(aiParam != null && i < aiParam.size() && !aiParam.get(i).isJsonNull()
+                    ? aiParam.get(i).getAsString() : "Default");
+        }
+
+        final int clock = params.has("clock_s") ? params.get("clock_s").getAsInt() : 120;
+        final int answerTimeout = params.has("answer_timeout_s")
+                ? params.get("answer_timeout_s").getAsInt() : 60;
+
+        final GameSession session = SessionManager.create(built, profiles, interactiveSeat,
+                resolveGameType(optStr(params, "format", "Commander")), clock, answerTimeout * 1000L);
+
+        out.addProperty("ok", true);
+        out.addProperty("session_id", session.id());
+        out.addProperty("interactive_seat", interactiveSeat);
+        out.addProperty("interactive_name",
+                SessionManager.seatName(interactiveSeat, built.get(interactiveSeat).getName()));
+        out.addProperty("answer_timeout_s", answerTimeout);
+        out.add("state", session.state());
+        return out;
+    }
+
+    private static JsonObject sessionState(final JsonObject params) {
+        final GameSession session = SessionManager.get(optStr(params, "session_id", ""));
+        final JsonObject out = new JsonObject();
+        if (session == null) {
+            out.addProperty("ok", false);
+            out.addProperty("error", "sessão não encontrada");
+            return out;
+        }
+        out.addProperty("ok", true);
+        out.add("state", session.state());
+        return out;
+    }
+
+    private static JsonObject sessionAnswer(final JsonObject params) {
+        final GameSession session = SessionManager.get(optStr(params, "session_id", ""));
+        final JsonObject out = new JsonObject();
+        if (session == null) {
+            out.addProperty("ok", false);
+            out.addProperty("error", "sessão não encontrada");
+            return out;
+        }
+        if (!params.has("question_id") || params.get("question_id").isJsonNull()) {
+            out.addProperty("ok", false);
+            out.addProperty("error", "question_id obrigatório");
+            return out;
+        }
+        final JsonObject answer = new JsonObject();
+        if (params.has("choice") && !params.get("choice").isJsonNull()) {
+            answer.add("choice", params.get("choice"));
+        }
+        if (params.has("value") && !params.get("value").isJsonNull()) {
+            answer.add("value", params.get("value"));
+        }
+        if (params.has("text") && !params.get("text").isJsonNull()) {
+            answer.add("text", params.get("text"));
+        }
+        session.answer(params.get("question_id").getAsLong(), answer);
+        out.addProperty("ok", true);
+        return out;
+    }
+
+    private static JsonObject sessionAdvance(final JsonObject params) {
+        final GameSession session = SessionManager.get(optStr(params, "session_id", ""));
+        final JsonObject out = new JsonObject();
+        if (session == null) {
+            out.addProperty("ok", false);
+            out.addProperty("error", "sessão não encontrada");
+            return out;
+        }
+        final int waitS = params.has("wait_s") ? params.get("wait_s").getAsInt() : 30;
+        final JsonObject question = session.awaitPending(waitS * 1000L);
+        out.addProperty("ok", true);
+        out.addProperty("has_question", question != null);
+        out.add("state", session.state());
+        return out;
+    }
+
+    private static JsonObject sessionClose(final JsonObject params) {
+        final String id = optStr(params, "session_id", "");
+        final JsonObject out = new JsonObject();
+        SessionManager.close(id);
+        out.addProperty("ok", true);
+        out.addProperty("closed", id);
         return out;
     }
 

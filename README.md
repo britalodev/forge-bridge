@@ -32,6 +32,43 @@ forge-bridge (Java, GPL-3.0)  ── carrega ──▶  Card-Forge/forge (GPL-3.
 | `card.lookup` | ficha da carta no catálogo da engine |
 | `deck.conformance` | conformidade autoritativa do deck no formato pedido |
 | `match.simulate` | simula partidas IA x IA e devolve o resultado estruturado |
+| `session.create` | cria uma **partida interativa**: uma cadeira controlada pelo cliente |
+| `session.state` | estado da mesa + a pergunta pendente (id, tipo, opções) |
+| `session.answer` | responde a pergunta por id |
+| `session.advance` | espera a próxima pergunta (ou o fim da partida) |
+| `session.close` | encerra a partida e libera a thread |
+
+### Partida interativa
+
+O bridge também roda partidas onde **uma cadeira é jogada pelo cliente** e as
+outras pela IA do Forge. O jogo corre numa thread própria (como no modo `sim`);
+quando a cadeira interativa precisa de uma decisão, o motor publica uma
+"pergunta" e bloqueia até o cliente responder.
+
+| Método | Params | O que devolve |
+|---|---|---|
+| `session.create` | `decks[]`, `format`, `interactive_seat`, `ai_profiles[]`, `clock_s`, `answer_timeout_s` | `session_id` + estado inicial |
+| `session.state` | `session_id` | `seats` (vida, mão, permanentes), `turn`, `phase`, `question`, `log_tail` |
+| `session.answer` | `session_id`, `question_id`, `choice[]`, `value`, `text` | confirmação |
+| `session.advance` | `session_id`, `wait_s` | estado + `has_question` |
+| `session.close` | `session_id` | confirmação |
+
+A implementação vive em `net.cardforge.bridge.session`:
+
+- `LobbyPlayerRemote` — lobby player da cadeira remota (mesmo contrato do
+  `LobbyPlayerAi` do Forge, mas com o controller da sessão);
+- `RemoteController` — estende o `PlayerControllerAi` do Forge: **toda a
+  mecânica** (pagar mana, resolver a stack, combate, triggers) continua sendo
+  da engine; só o **ponto de decisão** vai para o cliente. As opções oferecidas
+  usam a mesma enumeração da IA (`ComputerUtilAbility`), com os filtros de
+  fase, timing e custo — oferecer algo que a engine não aceita faz o motor
+  recusar a conjuração e perguntar de novo, em loop;
+- `GameSession` — a partida: fila de perguntas/respostas, estado público e o
+  `Thread` do jogo;
+- `SessionManager` — registro das partidas vivas.
+
+Se o cliente não responder dentro de `answer_timeout_s`, a **IA assume a
+decisão** e o jogo continua: a sessão nunca trava por falta de resposta.
 
 O servidor escuta **apenas em `127.0.0.1`** e exige um token Bearer gerado na
 largada. A porta e o token são gravados num *state-file* que o cliente Python
