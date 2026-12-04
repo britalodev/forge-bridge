@@ -247,8 +247,9 @@ public final class GameSession {
             s.addProperty("library_count", p.getZone(ZoneType.Library).size());
             s.addProperty("graveyard_count", p.getZone(ZoneType.Graveyard).size());
             s.add("battlefield", cardsJson(p.getCardsIn(ZoneType.Battlefield)));
-            if (p.getName().equals(interactiveName)) {
-                // a mao do jogador interativo e visivel para ele
+            if (interactiveSeats.contains(idx)) {
+                // a mao de TODA cadeira interativa e visivel: numa mesa de
+                // agentes cada um precisa da SUA mao, nao so a da cadeira 0.
                 s.add("hand", cardsJson(p.getCardsIn(ZoneType.Hand)));
             }
             seats.add(s);
