@@ -42,7 +42,7 @@ import java.util.Set;
 /**
  * Controller da cadeira controlada pelo cliente.
  *
- * <p>Estende o {@code PlayerControllerAi} do Forge: toda a mecÃ¢nica (pagar mana,
+ * <p>Estende o {@code PlayerControllerAi} do Forge: toda a mecânica (pagar mana,
  * resolver a stack, combate, triggers) continua sendo a da engine. O que muda e
  * o ponto de decisao â€” em vez do a heuristica da IA escolher, a pergunta vai
  * para o cliente.
@@ -97,7 +97,7 @@ public class RemoteController extends PlayerControllerAi {
      * <p>A engine pergunta tambem a cadeira que nao esta jogando (prioridade).
      * Oferecer uma criatura fora da fase principal faz o motor recusar a
      * conjuracao, dar rollback e perguntar de novo -- loop. Entao aqui valida o
-     * timing: feitiÃ§os so na fase principal, instantes a qualquer momento.
+     * timing: feitiços so na fase principal, instantes a qualquer momento.
      */
     /** O turno principal pertence a esta cadeira? */
     private boolean isMyMainPhase() {
