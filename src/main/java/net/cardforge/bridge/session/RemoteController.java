@@ -190,6 +190,9 @@ public class RemoteController extends PlayerControllerAi {
                 if (cartaJaFalhou(sa)) {
                     continue; // ja falhou neste turno: nao oferecer de novo
                 }
+                if (temAlvoLegal(sa)) {
+                    continue; // spell com alvo, mas nenhum alvo valido agora
+                }
                 if (canPlayNow(sa)) {
                     out.add(sa);
                 }
@@ -202,12 +205,42 @@ public class RemoteController extends PlayerControllerAi {
                     if (cartaJaFalhou(sa)) {
                         continue;
                     }
+                    if (temAlvoLegal(sa)) {
+                        continue;
+                    }
                     if (canPlayNow(sa)) {
                         out.add(sa);
                     }
                 }
             }
             return out;
+        }
+    }
+
+    /**
+     * O spell precisa de alvo e NAO ha alvo legal agora?
+     *
+     * <p>Sem este filtro, um spell como "Impeccable Timing" (exige criatura
+     * atacando ou bloqueando) e oferecido durante a fase principal, onde nao
+     * existe tal criatura. O cast e recusado, a carta volta para a lista e o
+     * motor pergunta de novo -- laco infinito, com o agente travado.
+     *
+     * <p>{@code hasCandidates} e a mesma checagem que a IA faz
+     * ({@code SpellAbilityAi.doTriggerNoCost}): a carta so e jogada se houver
+     * alvo valido no tabuleiro.
+     */
+    private boolean temAlvoLegal(final SpellAbility sa) {
+        try {
+            if (!sa.usesTargeting()) {
+                return false;
+            }
+            final TargetRestrictions tr = sa.getTargetRestrictions();
+            if (tr == null) {
+                return false;
+            }
+            return !tr.hasCandidates(sa);
+        } catch (final RuntimeException e) {
+            return false;
         }
     }
 
