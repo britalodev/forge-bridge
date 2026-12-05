@@ -236,12 +236,16 @@ public final class GameSession {
         }
 
         final JsonArray seats = new JsonArray();
-        for (final Player p : game.getPlayers()) {
+        // getPlayers() devolve so quem ainda esta em jogo: um jogador que
+        // perdeu sai do estado e o resultado final ficaria sem os perdedores.
+        // getRegisteredPlayers() traz a mesa completa.
+        for (final Player p : game.getRegisteredPlayers()) {
             final JsonObject s = new JsonObject();
             final int idx = seatNames.indexOf(p.getName());
             s.addProperty("seat", idx);
             s.addProperty("name", p.getName());
             s.addProperty("interactive", interactiveSeats.contains(idx));
+            s.addProperty("in_game", game.getPlayers().contains(p));
             s.addProperty("life", p.getLife());
             s.addProperty("hand_size", p.getZone(ZoneType.Hand).size());
             s.addProperty("library_count", p.getZone(ZoneType.Library).size());
