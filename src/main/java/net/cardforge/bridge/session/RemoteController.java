@@ -361,7 +361,11 @@ public class RemoteController extends PlayerControllerAi {
             o.addProperty("label", label(sa.getHostCard()));
             options.add(o);
         }
-        final JsonObject extra = ctx("hand_size", player.getZone(ZoneType.Hand).size());
+        final JsonObject extra = new JsonObject();
+        // A mao vai no contexto: sem ela o agente nao sabe o que tem para
+        // jogar (a lista de opcoes so traz o que a engine aceita agora).
+        extra.add("hand", GameSession.cardsJson(player.getCardsIn(ZoneType.Hand)));
+        extra.addProperty("hand_size", player.getZone(ZoneType.Hand).size());
         final JsonObject answer = ask("spell", "O que voce conjura?",
                 "Escolha o spell (ou nao responda para passar prioridade).",
                 options, extra, 0, 1);
