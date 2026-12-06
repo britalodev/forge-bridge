@@ -77,7 +77,11 @@ public final class SessionManager {
             try {
                 match.startGame(game);
             } catch (final RuntimeException e) {
-                // a partida caiu: o estado final ainda e publicado abaixo
+                // a partida caiu: o estado final ainda e publicado abaixo.
+                // O stack trace vai para o bridge.log -- sem ele nao ha como
+                // saber POR QUE a partida morreu (resultado 'unknown').
+                System.err.println("[forge-session] a partida caiu:");
+                e.printStackTrace();
             } finally {
                 session.finish(game.getOutcome());
             }
