@@ -842,16 +842,38 @@ public class RemoteController extends PlayerControllerAi {
         final List<Integer> dChoice = GameSession.choice(defenderAnswer);
         final Player defender = targets.get(dChoice.isEmpty() ? 0 : dChoice.get(0));
 
+        // Candidatos: os atacantes LEGAIS da engine (AttackConstraints),
+        // intersectados com o canAttack(). O canAttack() sozinho e fraco:
+        // deixa passar criaturas que a engine recusa ao validar a declaracao
+        // (restricao de ataque, "attacks alone", doenca de invocacao) -- e a
+        // declaracao recusada virava loop (a engine perguntava de novo, o
+        // agente repetia a escolha, para sempre).
         final List<Card> candidates = new ArrayList<>();
         final JsonArray options = new JsonArray();
-        for (final Card c : attacker.getCreaturesInPlay()) {
-            try {
-                if (CombatUtil.canAttack(c, defender)) {
-                    candidates.add(c);
-                    options.add(GameSession.option(c));
+        try {
+            for (final Card c : combat.getAttackConstraints().getLegalAttackers().getLeft().keySet()) {
+                try {
+                    if (!combat.isAttacking(c) && CombatUtil.canAttack(c, defender)) {
+                        candidates.add(c);
+                        options.add(GameSession.option(c));
+                    }
+                } catch (final RuntimeException e) {
+                    // criatura nao pode atacar agora
                 }
-            } catch (final RuntimeException e) {
-                // criatura nao pode atacar agora
+            }
+        } catch (final RuntimeException e) {
+            // a engine nao calculou constraints: cai no canAttack abaixo
+        }
+        if (candidates.isEmpty()) {
+            for (final Card c : attacker.getCreaturesInPlay()) {
+                try {
+                    if (CombatUtil.canAttack(c, defender)) {
+                        candidates.add(c);
+                        options.add(GameSession.option(c));
+                    }
+                } catch (final RuntimeException e) {
+                    // criatura nao pode atacar agora
+                }
             }
         }
         if (candidates.isEmpty()) {
@@ -873,12 +895,30 @@ public class RemoteController extends PlayerControllerAi {
                 declarados.add(candidates.get(i));
             }
         }
-        // Declaracao illegal (ex.: "can't attack or block alone") faz a engine
-        // recusar e perguntar de novo -- em loop. Valida e desfaz, como a IA faz.
+        // Declaracao ilegal (ex.: "can't attack or block alone") faz a engine
+        // recusar e perguntar de novo. Desfaz e devolve o controle -- mas sem
+        // plano B o agente repete a mesma escolha e o jogo trava em loop
+        // (visto na mesa 'quatro' de 06/12: 377 'attackers' seguidos).
         if (!CombatUtil.validateAttackers(combat)) {
             for (final Card c : declarados) {
                 combat.removeFromCombat(c);
             }
+            // 1) subconjunto menor: talvez so uma criatura quebre a combinacao.
+            for (int n = declarados.size() - 1; n > 0; n--) {
+                final List<Card> sub = declarados.subList(0, n);
+                for (final Card c : sub) {
+                    combat.addAttacker(c, defender);
+                }
+                if (CombatUtil.validateAttackers(combat)) {
+                    return;
+                }
+                for (final Card c : sub) {
+                    combat.removeFromCombat(c);
+                }
+            }
+            // 2) ultimo recurso: a IA declara (ela escolhe atacantes legais),
+            //    o que garante que o combate sempre avanca.
+            super.declareAttackers(attacker, combat);
         }
     }
 
