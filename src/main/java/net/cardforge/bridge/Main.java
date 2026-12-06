@@ -43,6 +43,23 @@ public final class Main {
         // O log da engine vai para stderr; stdout fica limpo para o handshake.
         System.setOut(System.err);
 
+        // Inicializa a engine ANTES de abrir o servidor RPC. O banco de
+        // cartas e o que permite montar os decks: se a primeira
+        // requisicao for um session.create sem a engine carregada, os decks
+        // vem vazios ("menos de 2 decks validos"). O health() fica como
+        // teste de vivacidade puro -- rapido, sem custo de boot.
+        try {
+            final long t0 = System.currentTimeMillis();
+            ForgeContext.init();
+            System.err.println("BRIDGE_ENGINE_READY cards=" + ForgeContext.cardCount()
+                    + " ms=" + (System.currentTimeMillis() - t0));
+        } catch (final RuntimeException e) {
+            // segue sem a engine: o health ainda responde e o diagnostico
+            // mostra o que houve.
+            System.err.println("[bridge] falha ao inicializar a engine:");
+            e.printStackTrace();
+        }
+
         final RpcServer server = new RpcServer(Path.of(stateFile).toAbsolutePath());
         server.start();
         System.err.println("BRIDGE_READY port=" + server.port());

@@ -27,6 +27,7 @@ import forge.game.spellability.SpellAbility;
 import forge.game.spellability.SpellAbilityStackInstance;
 import forge.game.spellability.TargetRestrictions;
 import forge.game.zone.ZoneType;
+import forge.util.AITimeoutTracker;
 
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
@@ -36,8 +37,10 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Controller de cadeira operada por um agente de IA.
@@ -56,6 +59,9 @@ import java.util.Set;
  * loops de cast recusado e de validar a declaracao de ataque e a mesma.
  */
 public class LlmController extends PlayerControllerAi {
+
+    /** Tempo de "pensamento" mostrado na interface (barra ambar). */
+    private static final long AGENT_THINK_SECONDS = 90L;
 
     private final LlmClient client;
     private final int seat;
@@ -92,6 +98,12 @@ public class LlmController extends PlayerControllerAi {
     /**
      * Manda a pergunta ao servico de agentes.
      *
+     * <p>Arma o {@code AITimeoutTracker} do Forge enquanto o modelo pensa: e o
+     * que a interface usa para desenhar a barra de "IA pensando". O motor so
+     * arma esse rastreador dentro do {@code AiController} (o cerebro), que
+     * este controller nunca chama -- sem este {@code begin()} a barra nunca
+     * apareceria.
+     *
      * @return a resposta ({@code choice}, {@code value}) ou null se o servico falhou
      */
     private JsonObject ask(final String kind, final String title, final String prompt,
@@ -117,7 +129,27 @@ public class LlmController extends PlayerControllerAi {
             deck.addProperty("name", deckName);
             payload.add("deck", deck);
         }
-        return client.decide(payload);
+
+        final long trackKey = AITimeoutTracker.key(getGame().getId(), player.getId());
+        final long budget = TimeUnit.SECONDS.toNanos(AGENT_THINK_SECONDS);
+        // stderr: no NeoForge vai para o console; no bridge headless, para o log.
+        System.err.printf(Locale.ROOT, "  [agentes] cadeira %d | %s | pensando...%n", seat, kind);
+        AITimeoutTracker.begin(trackKey, budget);
+        final JsonObject resp;
+        try {
+            resp = client.decide(payload);
+        } finally {
+            AITimeoutTracker.end(trackKey);
+        }
+
+        if (resp != null) {
+            final String motivo = resp.has("reason") && !resp.get("reason").isJsonNull()
+                    ? resp.get("reason").getAsString() : "";
+            // stderr: no NeoForge vai para o console; no bridge headless, para o log.
+            System.err.printf(Locale.ROOT, "  [agentes] cadeira %d | %-12s | %d ms | %s%n",
+                    seat, kind, client.lastLatencyMs(), motivo);
+        }
+        return resp;
     }
 
     /** Indices escolhidos na resposta. */

@@ -50,6 +50,12 @@ public final class SessionManager {
         final net.cardforge.bridge.agent.LlmClient agentClient =
                 agentCfg.isEnabled() ? new net.cardforge.bridge.agent.LlmClient(
                         agentCfg.decideUrl(), agentCfg.timeoutSeconds()) : null;
+        if (agentClient != null) {
+            System.err.println("[bridge] modo agente ativo: " + agentCfg.decideUrl()
+                    + " (timeout " + agentCfg.timeoutSeconds() + "s)");
+        } else {
+            System.err.println("[bridge] modo cliente MCP (sem CARDFORGE_AGENT_URL)");
+        }
         for (int i = 0; i < decks.size(); i++) {
             final RegisteredPlayer rp = RegisteredPlayer.forCommander(decks.get(i));
             final String name = seatName(i, decks.get(i).getName());
