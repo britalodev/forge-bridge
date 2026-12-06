@@ -60,8 +60,10 @@ public final class LobbyPlayerRemote extends LobbyPlayer implements IGameEntitie
 
     private PlayerController makeController(final Game game, final Player p) {
         if (agentClient != null) {
+            System.err.println("[bridge] cadeira " + seat + ": controller AGENTE (" + deckName + ")");
             return new net.cardforge.bridge.agent.LlmController(game, p, this, agentClient, seat, deckName);
         }
+        System.err.println("[bridge] cadeira " + seat + ": controller cliente MCP");
         return new RemoteController(game, p, this, session, seat);
     }
 
