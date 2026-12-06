@@ -32,7 +32,13 @@ public final class RpcServer {
     public RpcServer(final Path stateFile) throws IOException {
         this.token = newToken();
         this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        this.server.setExecutor(Executors.newFixedThreadPool(2));
+        // 2 threads nao bastavam: durante uma partida o orquestrador
+        // martela session.state/session.answer e o health check ficava na
+        // fila, dando timeout e fazendo o cliente achar que o bridge tinha
+        // morrido (ele subia outro bridge e sobrescrevia o state file --
+        // as sessoes em curso sumiam). Pool de tamanho variable: cria
+        // threads sob demanda e o health nunca fica inaniado.
+        this.server.setExecutor(Executors.newCachedThreadPool());
         this.server.createContext("/rpc", this::handle);
         this.server.createContext("/health", this::handleHealth);
 
