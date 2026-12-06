@@ -322,6 +322,11 @@ public final class GameSession {
         o.addProperty("current_pt", c.getCurrentPower() + "/" + c.getCurrentToughness());
         o.addProperty("controller", c.getController() == null ? null : c.getController().getName());
         o.addProperty("zone", c.getZone() == null ? null : String.valueOf(c.getZone().getZoneType()));
+        // Texto de regra: sem ele o agente so ve nome e P/T, e joga as cegas.
+        final String oracle = c.getOracleText();
+        if (oracle != null && !oracle.trim().isEmpty()) {
+            o.addProperty("text", oracle.trim());
+        }
         return o;
     }
 
@@ -346,15 +351,29 @@ public final class GameSession {
     /** Opção de carta. */
     public static JsonObject option(final Card c) {
         final JsonObject o = cardJson(c);
-        o.addProperty("label", c.getName() + " (" + c.getBasePower() + "/" + c.getBaseToughness() + ")");
+        o.addProperty("label", cardLabel(c));
         return o;
     }
 
     /** Opção de permanent no tabuleiro (com dono). */
     public static JsonObject option(final Card c, final String extraLabel) {
         final JsonObject o = cardJson(c);
-        o.addProperty("label", extraLabel);
+        o.addProperty("label", extraLabel != null ? extraLabel : cardLabel(c));
         return o;
+    }
+
+    /**
+     * Rótulo de uma carta.
+     *
+     * <p>Só criaturas têm P/T: mostrar "0/0" num terreno confunde o modelo, que
+     * passa a achar que existe uma criatura 0/0 na mão.
+     */
+    public static String cardLabel(final Card c) {
+        final String nome = c.getName();
+        if (c.getType() == null || !c.getType().isCreature()) {
+            return nome;
+        }
+        return nome + " (" + c.getBasePower() + "/" + c.getBaseToughness() + ")";
     }
 
     /** Índices escolhidos na resposta. */

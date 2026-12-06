@@ -43,13 +43,20 @@ public final class SessionManager {
         rules.setSimTimeout(clockS);
 
         final List<RegisteredPlayer> players = new ArrayList<>();
+        // Modo agente: as cadeiras interativas sao operadas por um modelo de
+        // linguagem (o mesmo codigo que roda no NeoForge) em vez do cliente MCP.
+        final net.cardforge.bridge.agent.AgentConfig agentCfg =
+                net.cardforge.bridge.agent.AgentConfig.load();
+        final net.cardforge.bridge.agent.LlmClient agentClient =
+                agentCfg.isEnabled() ? new net.cardforge.bridge.agent.LlmClient(
+                        agentCfg.decideUrl(), agentCfg.timeoutSeconds()) : null;
         for (int i = 0; i < decks.size(); i++) {
             final RegisteredPlayer rp = RegisteredPlayer.forCommander(decks.get(i));
             final String name = seatName(i, decks.get(i).getName());
             session.addSeatName(name);
             if (interactiveSeats.contains(i)) {
-                // cadeira remota: as decisoes vao para o cliente
-                rp.setPlayer(new LobbyPlayerRemote(name, session, i));
+                // cadeira remota: as decisoes vao para o cliente (ou para o agente)
+                rp.setPlayer(new LobbyPlayerRemote(name, session, i, agentClient, decks.get(i).getName()));
             } else {
                 String profile = "Default";
                 if (aiProfiles != null && i < aiProfiles.size() && aiProfiles.get(i) != null

@@ -86,9 +86,9 @@ public class RemoteController extends PlayerControllerAi {
         return o;
     }
 
-    /** Descricao curta de uma carta. */
+    /** Descricao curta de uma carta. So criaturas tem P/T. */
     private static String label(final Card c) {
-        return c.getName() + " (" + c.getBasePower() + "/" + c.getBaseToughness() + ")";
+        return GameSession.cardLabel(c);
     }
 
     /**
@@ -309,8 +309,9 @@ public class RemoteController extends PlayerControllerAi {
                 if (go instanceof Card) {
                     final Card c = (Card) go;
                     o.add("card", GameSession.cardJson(c));
-                    o.addProperty("label", c.getName() + " (" + c.getCurrentPower()
-                            + "/" + c.getCurrentToughness() + ")");
+                    o.addProperty("label", c.getType() == null || !c.getType().isCreature()
+                            ? c.getName()
+                            : c.getName() + " (" + c.getCurrentPower() + "/" + c.getCurrentToughness() + ")");
                     o.addProperty("owner", c.getController() == null ? null : c.getController().getName());
                 } else {
                     o.addProperty("label", go.toString());

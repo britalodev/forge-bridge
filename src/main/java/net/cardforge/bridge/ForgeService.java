@@ -77,11 +77,18 @@ public final class ForgeService {
     private static JsonObject health() {
         final JsonObject out = new JsonObject();
         final long start = System.currentTimeMillis();
-        ForgeContext.init();
-        final int cards = ForgeContext.cardCount();
+        // NAO inicializa a engine aqui. Num bridge recem-subido o
+        // FModel.initialize leva segundos, e o health check do cliente
+        // (timeout curto) estourava -- o cliente achava que o bridge tinha
+        // morrido e subia OUTRO bridge, que sobrescrevia o state file e
+        // fazia as partidas em curso sumirem. O health so responde que o
+        // processo esta vivo.
+        final boolean init = ForgeContext.isInitialized();
+        final int cards = init ? ForgeContext.cardCount() : 0;
 
         out.addProperty("ok", true);
         out.addProperty("cards", cards);
+        out.addProperty("initialized", init);
         out.addProperty("boot_ms", ForgeContext.bootMillis());
         out.addProperty("health_call_ms", System.currentTimeMillis() - start);
         out.addProperty("java_version", System.getProperty("java.version"));
